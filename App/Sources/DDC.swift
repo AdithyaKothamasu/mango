@@ -53,6 +53,19 @@ enum VCP: UInt8 {
     }
 }
 
+/// I2C chip addresses a monitor's DDC/CI endpoint can answer on.
+enum DDCAddress: UInt32, Sendable {
+    case displayPort = 0x37
+    case hdmiBridge  = 0xB7
+
+    var label: String {
+        switch self {
+        case .displayPort: "USB-C / DisplayPort (0x37)"
+        case .hdmiBridge:  "HDMI bridge (0xB7)"
+        }
+    }
+}
+
 /// DDC transport for one external display.
 ///
 /// The I2C bus is slow (~75ms/write, ~100ms/read) and tolerates no concurrency,
@@ -65,7 +78,12 @@ final class ExternalDisplay: @unchecked Sendable {
     /// handle still returns KERN_SUCCESS while doing nothing, so failures are
     /// silent and must be detected by reads coming back malformed.
     private var service: IOAVServiceRef
-    private let chip: UInt32 = 0x37
+    /// I2C chip address of the monitor's DDC/CI endpoint. DisplayPort and
+    /// USB-C answer on 0x37. A Mac's built-in HDMI port sits behind a Kinetic
+    /// MCDP29xx DisplayPort-to-HDMI bridge that forwards DDC on 0xB7 instead
+    /// (Display Pilot 2 makes the same switch for "bridged HDMI ports"), so
+    /// reads that fail on one address are retried on the other.
+    private var chip: UInt32 = DDCAddress.displayPort.rawValue
     private let addr: UInt32 = 0x51
 
     private let bus = DispatchQueue(label: "ddc.bus", qos: .userInitiated)
@@ -124,6 +142,16 @@ final class ExternalDisplay: @unchecked Sendable {
         }
     }
 
+    /// The address the monitor last answered on, for diagnostics.
+    var address: DDCAddress {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        return DDCAddress(rawValue: chip) ?? .displayPort
+    }
+
+    private func setChip(_ value: UInt32) {
+        cacheLock.lock(); chip = value; cacheLock.unlock()
+    }
+
     // MARK: Cache
 
     func cached(_ code: VCP) -> (current: UInt16, max: UInt16)? {
@@ -145,6 +173,15 @@ final class ExternalDisplay: @unchecked Sendable {
 
     private func readSync(_ code: VCP) -> (current: UInt16, max: UInt16)? {
         if let value = readOnce(code) { return value }
+
+        // No answer: the monitor may sit behind an HDMI bridge on the other
+        // address. Keep whichever address responds.
+        let original = chip
+        setChip(original == DDCAddress.displayPort.rawValue
+                ? DDCAddress.hdmiBridge.rawValue : DDCAddress.displayPort.rawValue)
+        if let value = readOnce(code) { return value }
+        setChip(original)
+
         // Every attempt failed: after a display sleep or reconnect the handle
         // points at a service that no longer exists. Rebind and try again.
         guard reconnect() else { return nil }
