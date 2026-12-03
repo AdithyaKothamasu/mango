@@ -44,7 +44,11 @@ Installing Mango
      System Settings -> Privacy & Security -> Accessibility -> enable Mango
 
 Mango lives in the menu bar, not the Dock -- look for the mango icon at
-the top right. There is no window and no Dock icon.
+the top right. Click it for the controls; the Options button there shows
+the version, checks for updates and lists what Mango sees of your monitor.
+
+If the monitor's brightness does not respond, turn on "DDC/CI" in the
+monitor's own on-screen menu (often under General or System settings).
 
 Requires an Apple Silicon Mac (M1 or later) running macOS 14 or later.
 Intel Macs are not supported: the display control path does not exist there.
