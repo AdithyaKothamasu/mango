@@ -22,7 +22,15 @@ panel entirely.
   and *Volume control* (trackpad edge, volume slider, volume keys) can each be
   turned off from the panel; a disabled feature hands its keys back to macOS.
 - **Audio output and input switching** from the same panel.
-- A compact HUD under the menu bar, replacing the macOS one.
+- A compact HUD under the menu bar, replacing the macOS one. It stays out of
+  the way while the panel is open.
+- **Picture controls on BenQ monitors** — picture mode, Low Blue Light, color
+  temperature, B.I.+ and AI Contrast, using the same DDC/CI registers as
+  BenQ's Display Pilot 2.
+- **Options window** — version, update check against GitHub releases, and a
+  copyable summary of what Mango sees of your monitor.
+- **HDMI and USB-C** — monitors on a Mac's built-in HDMI port are reached
+  through its HDMI bridge address automatically.
 
 ## Install
 
