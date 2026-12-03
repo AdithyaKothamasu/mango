@@ -21,18 +21,36 @@ private let avWrite  = dlsym(coreDisplay, "IOAVServiceWriteI2C")
 private let avRead   = dlsym(coreDisplay, "IOAVServiceReadI2C")
     .map { unsafeBitCast($0, to: RWFn.self) }
 
-/// Standard VCP feature codes (MCCS spec).
+/// VCP feature codes: the MCCS standard set plus BenQ's vendor registers,
+/// recovered from Display Pilot 2's EW-series package and verified on an
+/// EW2790U.
 enum VCP: UInt8 {
     case luminance   = 0x10
     case contrast    = 0x12
-    case colorPreset = 0x14   // read-only on EW2790U firmware
-    case colorTemp   = 0x0C   // read-only on EW2790U firmware
+    /// 4 = 5000K, 5 = 6500K, 8 = 9300K, 0x0B = user. Only writable in picture
+    /// modes that allow color temperature; other modes ignore the write.
+    case colorTemperature = 0x14
     case inputSource = 0x60
     case volume      = 0x62
+    case gamma       = 0x72
     case mute        = 0x8D
     case powerMode   = 0xD6
-    /// BenQ picture mode. Some values (HDR/cinema) lock luminance in firmware.
+
+    // BenQ vendor registers.
+    /// Low Blue Light strength, 0 (off) through the reported maximum.
+    case lowBlueLight = 0x19
+    /// Brightness Intelligence: 0 off, non-zero is the B.I. mode.
+    case brightnessIntelligence = 0x81
+    case aiContrast  = 0xF3
+    /// Picture mode. Some values (HDR/cinema) drive the backlight in firmware.
     case pictureMode = 0xDC
+
+    /// How long the monitor needs after a write before it answers reliably.
+    /// Display Pilot waits 500ms after a picture mode change, which also
+    /// swaps in that mode's own color temperature and gamma.
+    var settleDelay: useconds_t {
+        self == .pictureMode ? 500_000 : 12_000
+    }
 }
 
 /// DDC transport for one external display.
@@ -179,7 +197,7 @@ final class ExternalDisplay: @unchecked Sendable {
         packet[4] = UInt8(value & 0xFF)
         packet[5] = 0x6E ^ 0x51 ^ packet[0] ^ packet[1] ^ packet[2] ^ packet[3] ^ packet[4]
         _ = avWrite(service, chip, addr, &packet, 6)
-        usleep(12_000) // let the panel latch before the next packet
+        usleep(code.settleDelay) // let the panel latch before the next packet
     }
 
     // MARK: Async API

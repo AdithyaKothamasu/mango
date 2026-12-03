@@ -34,8 +34,8 @@ func showStatus() {
             print("  external   \(label)  --")
         }
     }
-    if let (cur, _) = ext.readBlocking(.colorPreset) {
-        print("  external   color mode  \(cur)  (read-only in firmware)")
+    if let (cur, _) = ext.readBlocking(.pictureMode) {
+        print("  external   picture     0x\(String(cur, radix: 16))")
     }
 }
 

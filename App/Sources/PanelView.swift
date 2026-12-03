@@ -22,6 +22,7 @@ struct PanelView: View {
             header
             featuresCard
             if features.monitorControl { brightnessCard }
+            if features.monitorControl, displays.externalAvailable { pictureCard }
             if features.volumeControl { volumeCard }
             devicesCard
 
@@ -138,6 +139,114 @@ struct PanelView: View {
                 }
             }
         }
+    }
+
+    // MARK: Picture
+
+    /// The monitor's own picture settings, the part of the OSD worth reaching
+    /// without the joystick. Rows appear only when the current picture mode
+    /// lets the monitor honour them.
+    private var pictureCard: some View {
+        let mode = displays.pictureMode
+        return GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "photo.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.glassSecondary)
+                        .frame(width: 14)
+                    Text("Picture")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.glassText)
+                    Spacer()
+                    Menu {
+                        ForEach(PictureMode.all) { option in
+                            Button {
+                                displays.setPictureMode(option)
+                            } label: {
+                                if option == mode {
+                                    Label(option.name, systemImage: "checkmark")
+                                } else {
+                                    Text(option.name)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(mode?.name ?? "Unknown")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Color.glassText)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(Color.glassSecondary)
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Picture mode")
+                }
+
+                if mode?.lowBlueLight == true, displays.lowBlueLightMax > 0 {
+                    settingRow("Low Blue Light") {
+                        GlassSegments(
+                            options: (0...displays.lowBlueLightMax).map {
+                                (id: $0, label: $0 == 0 ? "Off" : "\($0)")
+                            },
+                            selection: displays.lowBlueLight,
+                            tint: amber
+                        ) { displays.setLowBlueLight($0) }
+                    }
+                }
+
+                if let temps = mode?.colorTemperatures, !temps.isEmpty {
+                    settingRow("Color") {
+                        GlassSegments(
+                            options: temps.map { (id: $0, label: $0.name) },
+                            selection: displays.colorTemperature
+                        ) { displays.setColorTemperature($0) }
+                    }
+                }
+
+                if mode?.brightnessIntelligence == true || mode?.aiContrast == true {
+                    HStack(spacing: 14) {
+                        if mode?.brightnessIntelligence == true {
+                            miniToggle("B.I.+", isOn: displays.brightnessIntelligence) {
+                                displays.setBrightnessIntelligence($0)
+                            }
+                        }
+                        if mode?.aiContrast == true {
+                            miniToggle("AI Contrast", isOn: displays.aiContrast) {
+                                displays.setAIContrast($0)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+    }
+
+    private func settingRow<Content: View>(_ title: String,
+                                           @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.system(size: 10))
+                .foregroundStyle(Color.glassSecondary)
+            content()
+        }
+    }
+
+    private func miniToggle(_ title: String, isOn: Bool,
+                            onChange: @escaping (Bool) -> Void) -> some View {
+        Toggle(isOn: Binding(get: { isOn }, set: onChange)) {
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Color.glassText)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .tint(Color.glassTint)
     }
 
     // MARK: Volume
