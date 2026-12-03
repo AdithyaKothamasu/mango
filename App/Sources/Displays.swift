@@ -22,6 +22,9 @@ final class Displays: ObservableObject {
     /// they are read and written only on a BenQ.
     @Published private(set) var externalIsBenQ = false
 
+    /// EDID manufacturer ID of the external monitor, for diagnostics.
+    @Published private(set) var externalVendorID: UInt32?
+
     // Picture controls, read from the monitor's own registers.
     @Published private(set) var pictureMode: PictureMode?
     @Published private(set) var colorTemperature: ColorTemperature?
@@ -59,7 +62,8 @@ final class Displays: ObservableObject {
         external = ExternalDisplay()
         externalAvailable = external != nil
         externalName = Self.externalScreenName() ?? "External Display"
-        externalIsBenQ = Self.externalVendor() == Self.benqVendor
+        externalVendorID = Self.externalVendor()
+        externalIsBenQ = externalVendorID == Self.benqVendor
         external?.refresh(monitorCodes) { [weak self] in
             self?.refresh()
         }
@@ -123,7 +127,8 @@ final class Displays: ObservableObject {
     private func screensChanged() {
         externalAvailable = external != nil && externalScreenAttached
         if let name = Self.externalScreenName() { externalName = name }
-        externalIsBenQ = externalAvailable && Self.externalVendor() == Self.benqVendor
+        externalVendorID = externalAvailable ? Self.externalVendor() : nil
+        externalIsBenQ = externalAvailable && externalVendorID == Self.benqVendor
         guard externalAvailable else { refresh(); return }
         external?.refresh(monitorCodes) { [weak self] in
             self?.refresh()
@@ -180,6 +185,26 @@ final class Displays: ObservableObject {
             self?.refresh()
             completion()
         }
+    }
+
+    // MARK: Diagnostics
+
+    /// Whether the monitor has answered a DDC read since it was connected.
+    var ddcResponding: Bool {
+        externalAvailable && external?.cached(.luminance) != nil
+    }
+
+    /// The I2C address the monitor answers DDC on.
+    var ddcAddress: DDCAddress? {
+        ddcResponding ? external?.address : nil
+    }
+
+    /// The three-letter PNP manufacturer code, e.g. "BNQ" for BenQ, "GSM" for LG.
+    var externalManufacturer: String? {
+        guard let id = externalVendorID, id != 0 else { return nil }
+        let letters = [(id >> 10) & 0x1F, (id >> 5) & 0x1F, id & 0x1F]
+        guard letters.allSatisfy({ (1...26).contains($0) }) else { return nil }
+        return String(letters.map { Character(UnicodeScalar(UInt8($0) + 64)) })
     }
 
     // MARK: Built-in

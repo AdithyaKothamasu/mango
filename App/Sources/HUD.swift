@@ -18,6 +18,10 @@ final class HUD {
     /// Set by the app delegate so the pill can line up with the menu bar icon.
     var anchor: (() -> NSRect?)?
 
+    /// True while the menu bar panel is open. The panel's own sliders already
+    /// show the change, and the pill would sit on top of them, so it stays hidden.
+    var isSuppressed: (() -> Bool)?
+
     private init() {}
 
     func showBrightness(builtIn: Bool, displays: Displays) {
@@ -38,7 +42,15 @@ final class HUD {
 
     private static let size = NSSize(width: 232, height: 74)
 
+    /// Hides the pill at once, e.g. when the panel opens over it.
+    func hide() {
+        dismiss?.invalidate()
+        model.visible = false
+        window?.orderOut(nil)
+    }
+
     private func present() {
+        if isSuppressed?() == true { hide(); return }
         if window == nil {
             let panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size),
                                 styleMask: [.borderless, .nonactivatingPanel],

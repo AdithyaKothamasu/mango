@@ -18,6 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mediaKeys: MediaKeys!
     private let features = Features()
     private lazy var trackpad = TrackpadVolume(volume: volume)
+    private let updates = UpdateChecker()
+    private lazy var appWindow = AppWindowController(
+        displays: displays, updates: updates,
+        mediaKeysActive: { [weak self] in self?.mediaKeys.isActive ?? false })
     private var trustPoll: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -39,6 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return window.convertToScreen(button.convert(button.bounds, to: nil))
         }
 
+        HUD.shared.isSuppressed = { [weak self] in self?.popover.isShown ?? false }
+
         mediaKeys = MediaKeys { press in
             Task { @MainActor [weak self] in self?.handle(press) }
         }
@@ -49,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         enableLoginItemOnFirstRun()
         rebuildPanel()
+        updates.checkIfDue()
     }
 
     /// Arms or disarms each feature's inputs to match the panel switches.
@@ -90,12 +97,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onRequestAccessibility: { [weak self] in self?.promptForAccessibility() },
             onUnlockBrightness: { [weak self] in
                 self?.displays.unlockBrightness { [weak self] in self?.rebuildPanel() }
-            }
+            },
+            updates: updates,
+            onOpenWindow: { [weak self] in self?.openAppWindow() }
         )
         let host = NSHostingController(rootView: view)
         // Let the popover follow the content as feature cards come and go.
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
+    }
+
+    /// Opens the About / updates window, closing the panel first so the two
+    /// never stack.
+    private func openAppWindow() {
+        popover.performClose(nil)
+        appWindow.show()
     }
 
     @objc private func togglePanel() {
@@ -109,9 +125,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         displays.refresh()
         volume.refresh()
         rebuildPanel()
+        HUD.shared.hide()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         displays.reload()
         volume.reload()
+        updates.checkIfDue()
         popover.contentViewController?.view.window?.makeKey()
     }
 

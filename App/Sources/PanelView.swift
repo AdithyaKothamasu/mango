@@ -8,6 +8,8 @@ struct PanelView: View {
     let mediaKeysActive: Bool
     let onRequestAccessibility: () -> Void
     let onUnlockBrightness: () -> Void
+    @ObservedObject var updates: UpdateChecker
+    let onOpenWindow: () -> Void
 
     @State private var outputs: [AudioDevice] = []
     @State private var inputs: [AudioDevice] = []
@@ -323,6 +325,36 @@ struct PanelView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.glassText)
             Spacer()
+            if let release = updates.available {
+                Button(action: onOpenWindow) {
+                    Text("Update \(release.version)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.glassText)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(Capsule().fill(Color.glassTint.opacity(0.6)))
+                }
+                .buttonStyle(.plain)
+                .help("A new version of Mango is available")
+            }
+            Button(action: onOpenWindow) {
+                HStack(spacing: 4) {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("Options")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(Color.glassText)
+                .padding(.horizontal, 9)
+                .frame(height: 22)
+                .background(
+                    Capsule().fill(Color.white.opacity(0.12))
+                )
+                .overlay(Capsule().strokeBorder(Color.glassStroke, lineWidth: 0.5))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Updates, version and display details")
         }
     }
 
