@@ -133,3 +133,39 @@ struct DevicePicker: View {
         }
     }
 }
+
+/// Row of mutually exclusive glass chips, used for small discrete settings
+/// such as Low Blue Light strength or color temperature.
+struct GlassSegments<ID: Hashable>: View {
+    let options: [(id: ID, label: String)]
+    let selection: ID?
+    var tint: Color = .glassTint
+    let onSelect: (ID) -> Void
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(options, id: \.id) { option in
+                let selected = option.id == selection
+                Button {
+                    onSelect(option.id)
+                } label: {
+                    Text(option.label)
+                        .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? Color.glassText : Color.glassSecondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 22)
+                        .background(
+                            Capsule().fill(selected ? tint.opacity(0.55) : Color.clear)
+                        )
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(Color.white.opacity(0.07)))
+        .overlay(Capsule().strokeBorder(Color.glassStroke, lineWidth: 0.5))
+        .animation(.easeOut(duration: 0.15), value: selection)
+    }
+}
