@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 @main
 struct MonitorApp: App {
@@ -20,16 +21,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var trackpad = TrackpadVolume(volume: volume)
     private let updates = UpdateChecker()
     private lazy var appWindow = AppWindowController(
-        displays: displays, updates: updates,
-        mediaKeysActive: { [weak self] in self?.mediaKeys.isActive ?? false })
+        displays: displays, updates: updates, features: features,
+        mediaKeysActive: { [weak self] in self?.mediaKeys.isActive ?? false },
+        onRunSetup: { [weak self] in self?.onboarding.show() })
+    private lazy var onboarding = OnboardingWindowController(
+        displays: displays,
+        isTrusted: { AXIsProcessTrusted() },
+        requestAccessibility: { [weak self] in self?.promptForAccessibility() })
     private var trustPoll: Timer?
+    private var moodWatch: Set<AnyCancellable> = []
+    private var shownMood: MangoMood??
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory) // menu bar only, no Dock icon
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = Self.menuBarIcon()
-        statusItem.button?.image?.isTemplate = true
+        updateMenuBarIcon()
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePanel)
 
@@ -52,10 +59,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         features.onChange = { [weak self] in self?.applyFeatures() }
         applyFeatures()
+        watchMood()
 
         enableLoginItemOnFirstRun()
         rebuildPanel()
         updates.checkIfDue()
+
+        // First launch, and the first launch after updating from a version
+        // without setup: both need the Accessibility grant done again anyway.
+        if !OnboardingWindowController.isCompleted {
+            onboarding.show()
+        }
     }
 
     /// Arms or disarms each feature's inputs to match the panel switches.
@@ -75,16 +89,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LoginItem.setEnabled(true)
     }
 
-    /// Bundled template image, falling back to an SF Symbol.
-    private static func menuBarIcon() -> NSImage? {
-        if let url = Bundle.main.url(forResource: "menubar", withExtension: "png"),
-           let image = NSImage(contentsOf: url) {
-            image.size = NSSize(width: 18, height: 18)
-            image.isTemplate = true
-            return image
-        }
-        return NSImage(systemSymbolName: "slider.horizontal.3",
-                       accessibilityDescription: "Display and sound controls")
+    // MARK: Mood icon
+
+    /// Redraws the menu bar mango whenever brightness, volume or the picture
+    /// state changes. `objectWillChange` fires before the new value lands, so
+    /// the read is deferred to the next main-queue turn.
+    private func watchMood() {
+        let changes: [AnyPublisher<Void, Never>] = [
+            displays.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            volume.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            features.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+        ]
+        Publishers.MergeMany(changes)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.updateMenuBarIcon() }
+            .store(in: &moodWatch)
+    }
+
+    /// What the mango should look like right now, or nil for the plain icon.
+    private var currentMood: MangoMood? {
+        guard features.moodIcon else { return nil }
+        let brightness = displays.externalAvailable
+            ? displays.externalBrightness : displays.builtInBrightness
+        let blush = displays.externalIsBenQ
+            && displays.pictureMode?.lowBlueLight == true
+            && displays.lowBlueLight > 0
+        return MangoArt.quantised(MangoMood(
+            ripeness: brightness,
+            liveliness: volume.volume,
+            muted: volume.isMuted,
+            blush: blush))
+    }
+
+    private func updateMenuBarIcon() {
+        let mood = currentMood
+        guard shownMood != .some(mood) else { return }
+        shownMood = .some(mood)
+        statusItem.button?.image = MangoArt.menuBarImage(mood: mood)
+        statusItem.button?.toolTip = mood.map(Self.describe) ?? "Mango"
+    }
+
+    /// Spoken by VoiceOver and shown on hover, so the mood is not color-only.
+    private static func describe(_ mood: MangoMood) -> String {
+        var parts = ["Brightness \(Int((mood.ripeness * 100).rounded()))%"]
+        parts.append(mood.muted ? "muted" : "volume \(Int((mood.liveliness * 100).rounded()))%")
+        if mood.blush { parts.append("Low Blue Light on") }
+        return "Mango · " + parts.joined(separator: " · ")
     }
 
     private func rebuildPanel() {

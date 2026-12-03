@@ -187,6 +187,57 @@ final class Displays: ObservableObject {
         }
     }
 
+    // MARK: Brightness test
+
+    enum BrightnessTestResult: Equatable {
+        /// No external monitor is attached.
+        case noMonitor
+        /// The monitor never answered a DDC/CI read: DDC/CI is off, or the
+        /// cable, adapter or dock does not carry it.
+        case noResponse
+        /// Reads work but the new value did not stick.
+        case notApplied
+        /// The monitor took the new value; only the user can confirm the
+        /// panel visibly changed.
+        case applied(DDCAddress)
+    }
+
+    /// Dims the monitor noticeably, reads the value back, then restores it.
+    ///
+    /// The read-back proves the monitor accepted the write, but a monitor can
+    /// accept a value and ignore it (some picture modes do), so the caller
+    /// should still ask the user whether they saw the change.
+    func testExternalBrightness(completion: @escaping @MainActor (BrightnessTestResult) -> Void) {
+        screensChanged()
+        guard externalAvailable, let external else { completion(.noMonitor); return }
+
+        external.invalidate()
+        external.refresh([.luminance]) { [weak self] in
+            guard let self else { return }
+            guard let (current, maxValue) = external.cached(.luminance), maxValue > 0 else {
+                completion(.noResponse); return
+            }
+            let original = Double(current) / Double(maxValue)
+            // A 40-point swing is hard to miss; go whichever way has room.
+            let target = original > 0.45 ? original - 0.4 : original + 0.4
+            let expected = UInt16((target * Double(maxValue)).rounded())
+
+            self.setExternalBrightness(target)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                external.refresh([.luminance]) { [weak self] in
+                    guard let self else { return }
+                    let readBack = external.cached(.luminance)?.current
+                    self.setExternalBrightness(original)
+                    if let readBack, abs(Int(readBack) - Int(expected)) <= 2 {
+                        completion(.applied(external.address))
+                    } else {
+                        completion(.notApplied)
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: Diagnostics
 
     /// Whether the monitor has answered a DDC read since it was connected.

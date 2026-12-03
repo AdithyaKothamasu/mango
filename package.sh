@@ -39,7 +39,7 @@ Installing Mango
    If that option is not there, right-click Mango in Applications,
    choose Open, then Open again in the dialog.
 
-3. Grant Accessibility permission when asked. This is what lets the
+3. A short setup window opens. Grant Accessibility permission when asked. This is what lets the
    brightness and volume keys work:
      System Settings -> Privacy & Security -> Accessibility -> enable Mango
 
