@@ -17,6 +17,11 @@ final class Displays: ObservableObject {
     /// Set when the monitor reports a picture mode that locks brightness.
     @Published private(set) var brightnessLocked = false
 
+    /// True when the attached monitor is a BenQ. Picture controls use BenQ's
+    /// vendor registers, which other makers assign to unrelated functions, so
+    /// they are read and written only on a BenQ.
+    @Published private(set) var externalIsBenQ = false
+
     // Picture controls, read from the monitor's own registers.
     @Published private(set) var pictureMode: PictureMode?
     @Published private(set) var colorTemperature: ColorTemperature?
@@ -28,16 +33,25 @@ final class Displays: ObservableObject {
     /// Last non-zero B.I. mode seen, so turning B.I. back on restores it.
     private var brightnessIntelligenceMode: UInt16 = 1
 
-    /// Registers read whenever the panel opens or the monitor reconnects.
-    private static let monitorCodes: [VCP] = [
-        .luminance, .pictureMode, .volume, .mute,
-        .colorTemperature, .lowBlueLight, .brightnessIntelligence, .aiContrast,
-    ]
-    /// Registers whose meaning changes with the picture mode.
+    /// EDID manufacturer ID for BenQ ("BNQ"), as CoreGraphics reports it.
+    private static let benqVendor: UInt32 = 0x09D1
+
+    /// Standard MCCS registers, meaningful on any DDC/CI monitor.
+    private static let standardCodes: [VCP] = [.luminance, .volume, .mute]
+    /// BenQ registers whose meaning changes with the picture mode.
     private static let pictureCodes: [VCP] = [
         .pictureMode, .luminance, .colorTemperature, .lowBlueLight,
         .brightnessIntelligence, .aiContrast,
     ]
+
+    /// Registers read whenever the panel opens or the monitor reconnects.
+    private var monitorCodes: [VCP] {
+        externalIsBenQ ? Self.standardCodes + Self.pictureCodes : Self.standardCodes
+    }
+    /// Registers re-read when the panel opens.
+    private var reloadCodes: [VCP] {
+        externalIsBenQ ? Self.pictureCodes : [.luminance]
+    }
 
     let external: ExternalDisplay?
 
@@ -45,7 +59,8 @@ final class Displays: ObservableObject {
         external = ExternalDisplay()
         externalAvailable = external != nil
         externalName = Self.externalScreenName() ?? "External Display"
-        external?.refresh(Self.monitorCodes) { [weak self] in
+        externalIsBenQ = Self.externalVendor() == Self.benqVendor
+        external?.refresh(monitorCodes) { [weak self] in
             self?.refresh()
         }
         refresh()
@@ -67,6 +82,16 @@ final class Displays: ObservableObject {
                 MainActor.assumeIsolated { self?.displayLinkRestored() }
             }
         }
+    }
+
+    /// Manufacturer ID of the first external display, from its EDID.
+    private static func externalVendor() -> UInt32? {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(16, &ids, &count) == .success else { return nil }
+        return ids.prefix(Int(count))
+            .first { CGDisplayIsBuiltin($0) == 0 }
+            .map { CGDisplayVendorNumber($0) }
     }
 
     private static func externalScreenName() -> String? {
@@ -98,8 +123,9 @@ final class Displays: ObservableObject {
     private func screensChanged() {
         externalAvailable = external != nil && externalScreenAttached
         if let name = Self.externalScreenName() { externalName = name }
+        externalIsBenQ = externalAvailable && Self.externalVendor() == Self.benqVendor
         guard externalAvailable else { refresh(); return }
-        external?.refresh(Self.monitorCodes) { [weak self] in
+        external?.refresh(monitorCodes) { [weak self] in
             self?.refresh()
         }
     }
@@ -115,6 +141,14 @@ final class Displays: ObservableObject {
         }
         if let (current, maxValue) = external.cached(.luminance), maxValue > 0 {
             externalBrightness = Double(current) / Double(maxValue)
+        }
+
+        // 0xDC is a BenQ register here; another maker's value means nothing
+        // to this table and must not be mistaken for a brightness lock.
+        guard externalIsBenQ else {
+            pictureMode = nil
+            brightnessLocked = false
+            return
         }
 
         let rawMode = external.cached(.pictureMode)?.current
@@ -142,7 +176,7 @@ final class Displays: ObservableObject {
         guard externalAvailable, let external else {
             refresh(); completion(); return
         }
-        external.refresh(Self.pictureCodes) { [weak self] in
+        external.refresh(reloadCodes) { [weak self] in
             self?.refresh()
             completion()
         }
@@ -187,7 +221,7 @@ final class Displays: ObservableObject {
     /// new mode brings its own color temperature, gamma and brightness lock.
     func setPictureMode(_ mode: PictureMode,
                         completion: @escaping @MainActor () -> Void = {}) {
-        guard externalAvailable, let external else { completion(); return }
+        guard externalAvailable, externalIsBenQ, let external else { completion(); return }
         pictureMode = mode
         brightnessLocked = mode.locksBrightness
         external.set(.pictureMode, mode.code)
@@ -199,14 +233,14 @@ final class Displays: ObservableObject {
     }
 
     func setColorTemperature(_ value: ColorTemperature) {
-        guard externalAvailable, let external else { return }
+        guard externalAvailable, externalIsBenQ, let external else { return }
         colorTemperature = value
         external.set(.colorTemperature, value.rawValue)
         confirm(.colorTemperature)
     }
 
     func setLowBlueLight(_ level: Int) {
-        guard externalAvailable, let external else { return }
+        guard externalAvailable, externalIsBenQ, let external else { return }
         let clamped = max(0, min(lowBlueLightMax, level))
         lowBlueLight = clamped
         external.set(.lowBlueLight, UInt16(clamped))
@@ -214,7 +248,7 @@ final class Displays: ObservableObject {
     }
 
     func setBrightnessIntelligence(_ on: Bool) {
-        guard externalAvailable, let external else { return }
+        guard externalAvailable, externalIsBenQ, let external else { return }
         brightnessIntelligence = on
         external.set(.brightnessIntelligence, on ? brightnessIntelligenceMode : 0)
         // B.I. takes over the backlight, so the brightness reading moves too.
@@ -222,7 +256,7 @@ final class Displays: ObservableObject {
     }
 
     func setAIContrast(_ on: Bool) {
-        guard externalAvailable, let external else { return }
+        guard externalAvailable, externalIsBenQ, let external else { return }
         aiContrast = on
         external.set(.aiContrast, on ? 1 : 0)
         confirm(.aiContrast)

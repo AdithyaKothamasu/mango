@@ -22,7 +22,7 @@ struct PanelView: View {
             header
             featuresCard
             if features.monitorControl { brightnessCard }
-            if features.monitorControl, displays.externalAvailable { pictureCard }
+            if features.monitorControl, displays.externalAvailable, displays.externalIsBenQ { pictureCard }
             if features.volumeControl { volumeCard }
             devicesCard
 
