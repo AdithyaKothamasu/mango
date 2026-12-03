@@ -16,6 +16,11 @@ final class Features: ObservableObject {
     @Published var volumeControl: Bool {
         didSet { save(volumeControl, Keys.volume) }
     }
+    /// The menu bar mango ripens with brightness, perks up with volume and
+    /// blushes under Low Blue Light. Off gives the plain monochrome icon.
+    @Published var moodIcon: Bool {
+        didSet { save(moodIcon, Keys.moodIcon) }
+    }
 
     /// Called after either switch changes, so the app can re-arm its inputs.
     var onChange: (() -> Void)?
@@ -23,13 +28,15 @@ final class Features: ObservableObject {
     private enum Keys {
         static let monitor = "feature.monitorControl"
         static let volume = "feature.volumeControl"
+        static let moodIcon = "appearance.moodIcon"
     }
 
     init() {
         let defaults = UserDefaults.standard
-        defaults.register(defaults: [Keys.monitor: true, Keys.volume: true])
+        defaults.register(defaults: [Keys.monitor: true, Keys.volume: true, Keys.moodIcon: true])
         monitorControl = defaults.bool(forKey: Keys.monitor)
         volumeControl = defaults.bool(forKey: Keys.volume)
+        moodIcon = defaults.bool(forKey: Keys.moodIcon)
     }
 
     private func save(_ value: Bool, _ key: String) {

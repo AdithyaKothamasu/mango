@@ -11,18 +11,28 @@ final class AppWindowController {
     private var window: NSWindow?
     private let displays: Displays
     private let updates: UpdateChecker
+    private let features: Features
     private let mediaKeysActive: () -> Bool
+    private let onRunSetup: () -> Void
 
-    init(displays: Displays, updates: UpdateChecker, mediaKeysActive: @escaping () -> Bool) {
+    init(displays: Displays, updates: UpdateChecker, features: Features,
+         mediaKeysActive: @escaping () -> Bool, onRunSetup: @escaping () -> Void) {
         self.displays = displays
         self.updates = updates
+        self.features = features
         self.mediaKeysActive = mediaKeysActive
+        self.onRunSetup = onRunSetup
     }
 
     func show() {
         if window == nil {
             let host = NSHostingController(rootView: AppWindowView(
-                displays: displays, updates: updates, mediaKeysActive: mediaKeysActive))
+                displays: displays, updates: updates, features: features,
+                mediaKeysActive: mediaKeysActive,
+                onRunSetup: { [weak self] in
+                    self?.window?.close()
+                    self?.onRunSetup()
+                }))
             host.sizingOptions = .preferredContentSize
 
             let window = NSWindow(contentViewController: host)
@@ -32,12 +42,19 @@ final class AppWindowController {
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
+            // Open on the Space the user is in, even a full-screen one,
+            // rather than on a desktop hidden behind it.
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.appearance = NSAppearance(named: .darkAqua)
             window.center()
             self.window = window
         }
         displays.reload()
+        // macOS 14+ may decline activation when the launch was not a click
+        // (login item, `open` from a script), which would leave the window
+        // buried; ordering it front regardless keeps it visible either way.
         NSApp.activate()
+        window?.orderFrontRegardless()
         window?.makeKeyAndOrderFront(nil)
     }
 }
@@ -45,7 +62,9 @@ final class AppWindowController {
 struct AppWindowView: View {
     @ObservedObject var displays: Displays
     @ObservedObject var updates: UpdateChecker
+    @ObservedObject var features: Features
     let mediaKeysActive: () -> Bool
+    let onRunSetup: () -> Void
 
     @State private var copied = false
 
@@ -53,6 +72,7 @@ struct AppWindowView: View {
         VStack(spacing: 14) {
             header
             updatesCard
+            appearanceCard
             displayCard
             footer
         }
@@ -121,6 +141,7 @@ struct AppWindowView: View {
                     Text("Check for updates automatically")
                         .font(.system(size: 11))
                         .foregroundStyle(Color.glassText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
                 .controlSize(.mini)
@@ -187,6 +208,41 @@ struct AppWindowView: View {
         }
     }
 
+    // MARK: Appearance
+
+    private var appearanceCard: some View {
+        GlassCard {
+            Toggle(isOn: $features.moodIcon) {
+                HStack(alignment: .top, spacing: 10) {
+                    // The four ripeness stages, so the setting shows what it does.
+                    HStack(spacing: 2) {
+                        ForEach([0.0, 0.4, 0.75, 1.0], id: \.self) { ripeness in
+                            Image(nsImage: MangoArt.menuBarImage(mood: features.moodIcon
+                                ? MangoMood(ripeness: ripeness, liveliness: 0.6, muted: false, blush: false)
+                                : nil))
+                                .renderingMode(features.moodIcon ? .original : .template)
+                                .foregroundStyle(Color.glassText)
+                        }
+                    }
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Mood icon")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.glassText)
+                    Text("The menu bar mango ripens with brightness, perks up with volume, wilts when muted and blushes with Low Blue Light.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.glassSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .tint(Color.glassTint)
+        }
+    }
+
     // MARK: Display diagnostics
 
     /// What Mango sees of the monitor. Useful when a monitor does not respond:
@@ -222,6 +278,11 @@ struct AppWindowView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.glassText)
                     Spacer()
+                    Button("Run Setup Again") { onRunSetup() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color.glassTint)
+                    Text("·").foregroundStyle(Color.glassSecondary)
                     Button(copied ? "Copied" : "Copy") { copyDetails() }
                         .buttonStyle(.plain)
                         .font(.system(size: 10, weight: .medium))
