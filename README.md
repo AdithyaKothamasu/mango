@@ -31,6 +31,12 @@ panel entirely.
   copyable summary of what Mango sees of your monitor.
 - **HDMI and USB-C** — monitors on a Mac's built-in HDMI port are reached
   through its HDMI bridge address automatically.
+- **Mood icon** — the menu bar mango ripens with brightness, perks up with
+  volume, wilts when muted and blushes while Low Blue Light is on. Switch it
+  off in Options for a plain monochrome icon.
+- **First-launch setup** — walks through the Accessibility permission and runs
+  a live brightness test on your monitor, with help for turning on DDC/CI if
+  it doesn't respond. Rerun it any time from Options.
 
 ## Install
 
