@@ -58,11 +58,8 @@ supported — the display control path does not exist there.
 Download the latest `Mango-*.dmg` from [Releases](../../releases), then:
 
 1. Drag **Mango.app** to **Applications**.
-2. Open it. macOS refuses the first time and may warn about malware. The build
-   is not notarised, which is the whole reason: macOS cannot verify an app it
-   has not seen before. To allow it, go to **System Settings → Privacy &
-   Security**, scroll to **Security**, and click **Open Anyway** next to the
-   message about Mango.
+2. Open it. Mango is signed and notarized by Apple, so macOS only asks once
+   whether to open an app downloaded from the internet — click **Open**.
 3. Follow the setup window. It asks for Accessibility permission — what lets
    the brightness and volume keys work — and checks that your monitor responds.
 
@@ -70,9 +67,10 @@ Mango lives in the menu bar, not the Dock. Look for the mango at the top
 right; click it for the controls, and **Options** for updates and details.
 
 **Updating:** quit Mango, drag the new version over the old one, and reopen
-it. macOS ties the Accessibility permission to the exact build, so the setup
-window asks for it again. If it still shows as off, remove Mango from the
-Accessibility list with **−** and add it back with **+**.
+it. Notarized builds keep the Accessibility permission across updates. Coming
+from an older, unnotarized build, the setup window asks for it once more. If it
+still shows as off, remove Mango from the Accessibility list with **−** and add
+it back with **+**.
 
 ## Troubleshooting
 
@@ -113,12 +111,27 @@ Accessibility grant. An ad-hoc signature changes hash every build and silently
 invalidates it — System Settings keeps showing the app enabled while the keys
 stop working.
 
-`--dist` (which `package.sh` passes) signs ad-hoc instead. That is deliberate:
-a Development certificate carries a team identity that only validates on Macs
-provisioned for that developer account, so a Development-signed build is killed
-at launch on anyone else's machine — it appears to open, then vanishes with no
-menu bar icon. Ad-hoc has no identity to validate and runs anywhere once the
-user approves it.
+`--dist` (which `package.sh` passes) never uses that certificate. It signs
+with Developer ID when one is installed (see below), otherwise ad-hoc. That is
+deliberate: a Development certificate carries a team identity that only
+validates on Macs provisioned for that developer account, so a
+Development-signed build is killed at launch on anyone else's machine — it
+appears to open, then vanishes with no menu bar icon. Ad-hoc has no identity to
+validate and runs anywhere once the user approves it.
+
+### Notarized releases
+
+If a **Developer ID Application** certificate (paid Apple Developer Program)
+is in the keychain, `--dist` signs with it and the hardened runtime instead,
+and `package.sh` notarizes and staples both the app and the DMG, so the
+"malware" warning goes away. One-time setup, with an
+[app-specific password](https://account.apple.com):
+
+    xcrun notarytool store-credentials mango-notary \
+      --apple-id <apple id> --team-id <team id> --password <app-specific password>
+
+Then `./package.sh 1.2.2` as usual. Set `NOTARY_PROFILE` to use a different
+profile name.
 
 The app icon and the menu bar mango are drawn in code
 (`App/Sources/MangoArt.swift`), so the two always match.

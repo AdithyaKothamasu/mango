@@ -55,9 +55,23 @@ swiftc -O -target arm64-apple-macos14.0 \
 # on anyone else's Mac it is killed at launch: it appears to open, then vanishes
 # with no menu bar icon. Ad-hoc has no identity to validate, so it runs anywhere
 # once the user approves it in Privacy & Security. Pass --dist for that.
+#
+# If a Developer ID Application certificate is installed, --dist uses it
+# instead, with the hardened runtime and a secure timestamp that notarization
+# requires. package.sh then notarizes and staples the result, and Gatekeeper
+# opens it without any warning. Developer ID also pins the Accessibility grant
+# to the team rather than the code hash, so it survives updates.
 if [ "$1" = "--dist" ] || [ "$2" = "--dist" ]; then
-  codesign --force --deep --sign - --identifier "$BUNDLE_ID" "$APP"
-  echo "signed ad-hoc for distribution"
+  DEVID=$(security find-identity -v -p codesigning 2>/dev/null \
+    | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
+  if [ -n "$DEVID" ]; then
+    codesign --force --options runtime --timestamp \
+      --sign "$DEVID" --identifier "$BUNDLE_ID" "$APP"
+    echo "signed with: $DEVID (hardened runtime)"
+  else
+    codesign --force --deep --sign - --identifier "$BUNDLE_ID" "$APP"
+    echo "signed ad-hoc for distribution (no Developer ID certificate found)"
+  fi
 else
   IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
     | grep "Apple Development" | head -1 | sed -E 's/.*"(.*)"/\1/')
